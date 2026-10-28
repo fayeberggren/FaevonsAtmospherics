@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "faevons_atmospherics",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "name": "Faevon's Atmospherics",
   "description": "The real night sky: catalogued stars and deep-sky objects at their true positions, a Milky Way ray-marched from a model of the Galaxy, physically based light pollution and sky glow, meteors, view-independent sky and fog colour, and stars that fade with the sun's altitude. Star and deep-sky data: Yale Bright Star Catalogue and OpenNGC (CC BY-SA 4.0); see assets/faevons_atmospherics/sky/SOURCES.txt.",
   "authors": ["Faevon"],
