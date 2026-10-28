@@ -24,8 +24,6 @@ layout(location = 0) out vec4 fragColor;
 // (from a sixth of the natural sky at the poles to a third or more near the plane), so only the Milky Way's light above
 // that is added.
 const float STARLIGHT_FLOOR = 0.4;
-// Display brightness of the sky at the top of sky_display's range.
-const float SKY_DISPLAY_GAIN = 0.5;
 const vec3 AIRGLOW_COLOR = vec3(0.45, 1.0, 0.55);
 
 // --- The baked Milky Way ---
@@ -333,7 +331,7 @@ void main() {
     }
 
     // The sky brightened by moonlight and skyglow, so features sink into a brighter sky rather than just dimming.
-    color += SKY_DISPLAY_GAIN * skyBrightening;
+    color += skyBrightening;
 
     // Static dither of half a display step where anything is added, against banding in these faint gradients.
     if (max(color.r, max(color.g, color.b)) > 0.0) {
