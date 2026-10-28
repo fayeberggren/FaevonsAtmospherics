@@ -22,9 +22,12 @@ record SkyMeshes(Mesh stars, Mesh dome) implements AutoCloseable {
     // 10^0.458 per magnitude between.
     private static final int FIELD_STARS = 108_600;
     private static final double FIELD_COUNT_SLOPE = 0.458;
-    // Cluster members are generated below the catalogue's limit or two magnitudes below the cluster's total light,
-    // whichever is fainter, with half the cluster's light; star counts in clusters grow about 10^0.3 per magnitude.
-    private static final double CLUSTER_COUNT_SLOPE = 0.3;
+    // Cluster members are generated below the catalogue's limit or one and a half magnitudes below the cluster's total
+    // light, whichever is fainter, with most of the cluster's light (the rest is in its catalogued bright stars); star
+    // counts in clusters grow about 10^0.22 per magnitude, so a cluster shows a handful of bright members among many
+    // faint ones.
+    private static final double CLUSTER_COUNT_SLOPE = 0.22;
+    private static final double CLUSTER_MEMBER_LIGHT = 0.7;
     private static final int MAX_CLUSTER_MEMBERS = 600;
     // Corners of generated field stars are scaled by this, which tells the star shader to dim them by the baked
     // galaxy's dust; catalogued stars and cluster members are observed brightnesses that include it already.
@@ -106,8 +109,8 @@ record SkyMeshes(Mesh stars, Mesh dome) implements AutoCloseable {
         Vector3f across = new Vector3f(centre).cross(Math.abs(centre.y) < 0.9F ? new Vector3f(0.0F, 1.0F, 0.0F) : new Vector3f(1.0F, 0.0F, 0.0F)).normalize();
         Vector3f up = new Vector3f(centre).cross(across);
         double scale = Math.toRadians(cluster.majorDiameter() / 60.0) / 4.0;
-        double brightest = Math.max(SkyCatalogues.BRIGHT_STAR_LIMIT, cluster.magnitude() + 2.0);
-        double remainingFlux = 0.5 * Math.pow(10.0, -0.4 * cluster.magnitude());
+        double brightest = Math.max(SkyCatalogues.BRIGHT_STAR_LIMIT, cluster.magnitude() + 1.5);
+        double remainingFlux = CLUSTER_MEMBER_LIGHT * Math.pow(10.0, -0.4 * cluster.magnitude());
         double low = Math.pow(10.0, CLUSTER_COUNT_SLOPE * brightest);
         double high = Math.pow(10.0, CLUSTER_COUNT_SLOPE * MAG_MAX);
         Vector3f direction = new Vector3f();

@@ -44,8 +44,9 @@ void main() {
     limit = limiting_magnitude_for(background);
     reach = zoom_reach(ProjMat[1][1]);
     transmission = exp(-0.4 * LN10 * extinction_magnitudes(world)) * sky_fog_visibility(world) * SkyState.y * SkyState.y;
-    if (world.y < -0.05) {
-        // Below the horizon: every corner lands outside the clip volume.
+    // Open clusters are drawn as their stars by the star mesh; only other kinds have light here.
+    if (world.y < -0.05 || int(centre.w + 0.5) == 2) {
+        // Every corner lands outside the clip volume.
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }

@@ -166,11 +166,6 @@ void main() {
         float glow = 0.25 * dot(light, LUMA) * sqm_to_luminance(NATURAL_ZENITH_SQM) * transmission;
         float magnitude = -2.5 * log10_of(flux) + 4.12;
         points = giants(s, perPixelX, perPixelY, rc, rt, magnitude, limiting_magnitude_for(background + glow), pixel, seed);
-    } else if (kind == OPEN_CLUSTER) {
-        // Nearly all of an open cluster's light is in the stars drawn by the star mesh; this is the faint unresolved
-        // remainder.
-        float sigma = max(a / 2.0, 0.6 * pixel);
-        light = vec3(0.90, 0.93, 1.0) * 0.06 * flux / (2.0 * PI * sigma * sigma) * exp(-0.5 * dot(s, s) / (sigma * sigma));
     } else if (kind == PLANETARY_NEBULA) {
         light = planetary(s, a, b, flux, pixel);
     } else {
