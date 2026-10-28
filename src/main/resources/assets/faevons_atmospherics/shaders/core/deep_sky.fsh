@@ -43,33 +43,46 @@ const vec3 HYDROGEN_COLOR = vec3(1.0, 0.45, 0.50);
 // aliasing.
 
 // A galaxy: a Sersic n = 4 bulge (effective radius an eighth of the catalogued radius) and an exponential disc (scale
-// length 1/3.5 of it), split by the Hubble type's bulge fraction. Edge-on spirals show a dust lane along the major axis;
-// face-on spirals, once well resolved, a hint of two arms.
+// length 1/3.5 of it), split by the Hubble type's bulge fraction. Once a spiral spans a few dozen pixels its disc
+// resolves into two wandering arms that hold most of its light, in clumpy star clouds with pink star-forming knots and
+// dust along their inner edges. Edge-on spirals, and a few famous galaxies flagged for it, show a dust lane along the
+// major axis, a little toward the near side.
 vec3 galaxy(vec2 s, float a, float b, float flux, float bulgeShare, bool lane, float pixel, float seed) {
     float q = max(b / a, 0.05);
     float h = max(a / 3.5, 0.7 * pixel);
-    float discRadius = length(vec2(s.x, s.y / q));
+    vec2 face = vec2(s.x, s.y / q);
+    float discRadius = length(face);
     float disc = (1.0 - bulgeShare) * flux / (2.0 * PI * h * h * q) * exp(-discRadius / h);
     float qBulge = max(q, 0.6);
     float re = max(a / 8.0, 0.7 * pixel);
     float rb = max(length(vec2(s.x, s.y / qBulge)), 0.5 * pixel);
     float bulge = bulgeShare * flux / (7.215 * PI * re * re * qBulge) * exp(-7.669 * (pow(rb / re, 0.25) - 1.0));
 
-    // Arms resolve once the galaxy spans a few dozen pixels; their pattern keeps the disc's mean light.
-    float resolved = smoothstep(20.0, 60.0, a / pixel) * step(0.5, q) * step(bulgeShare, 0.5);
+    vec3 knots = vec3(0.0);
+    float tau = 0.0;
+    float resolved = lane ? 0.0 : smoothstep(20.0, 60.0, a / pixel) * step(0.45, q) * step(bulgeShare, 0.5);
     if (resolved > 0.0) {
-        float phase = atan(s.y / q, s.x) - log(max(discRadius, 0.05 * a) / h) / tan(0.4);
-        float arms = pow(0.5 + 0.5 * cos(2.0 * phase + seed), 2.0);
-        float clumps = lognormal(turbulence(vec3(s / h * 3.0, seed), 1.0, pixel / h * 3.0, 4), 0.35);
-        disc *= mix(1.0, (0.55 + 0.9 * arms) / 0.8875 * clumps, resolved * smoothstep(0.3 * h, h, discRadius));
+        vec3 p = vec3(face / h, seed);
+        float wander = 0.3 * turbulence(p * 0.8, 1.0, pixel / h * 0.8, 2).x;
+        float phase = atan(face.y, face.x) - log(max(discRadius, 0.05 * a) / h) / tan(0.4) + wander;
+        // pow(wave, 3) averages 0.3125, so 0.3 + 2.24 of it keeps the disc's mean light.
+        float arms = pow(0.5 + 0.5 * cos(2.0 * phase + seed), 3.0);
+        float clumps = lognormal(turbulence_with_gain(p * 4.0, 1.0, pixel / h * 4.0, 5, 0.7), 0.3);
+        float inside = resolved * smoothstep(0.3 * h, h, discRadius);
+        disc *= mix(1.0, (0.3 + 2.24 * arms) * clumps, inside);
+        float hii = smoothstep(2.2, 3.5, lognormal(turbulence(p * 8.0 + 5.0, 1.0, pixel / h * 8.0, 4), 0.9));
+        knots = HYDROGEN_COLOR * 0.8 * disc * hii * arms * inside;
+        float leading = pow(0.5 + 0.5 * cos(2.0 * phase + seed + 0.9), 6.0);
+        tau += 0.8 * leading * inside * smoothstep(3.5 * h, 1.5 * h, discRadius);
     }
-    float dust = 1.0;
     if (lane) {
         float width = 0.12 * b;
         float blurred = max(width, 0.6 * pixel);
-        dust = exp(-1.5 * width / blurred * exp(-0.5 * pow(s.y / blurred, 2.0)) * smoothstep(1.0 * a, 0.6 * a, abs(s.x)));
+        float mottling = lognormal(turbulence(vec3(s / b * 6.0, seed + 3.0), 1.0, pixel / b * 6.0, 5), 0.35);
+        tau += 1.5 * width / blurred * exp(-0.5 * pow((s.y + 0.06 * b) / blurred, 2.0)) * mottling
+                * smoothstep(1.0 * a, 0.6 * a, abs(s.x));
     }
-    return (vec3(1.0, 0.85, 0.70) * bulge + vec3(0.85, 0.90, 1.0) * disc) * dust;
+    return (vec3(1.0, 0.85, 0.70) * bulge + vec3(0.85, 0.90, 1.0) * disc + knots) * exp(-tau);
 }
 
 // A globular cluster's King profile, core radius a twelfth of the catalogued radius, truncated a little beyond it.
