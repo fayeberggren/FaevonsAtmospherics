@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "nightsky",
+  "version": "2.0.0",
+  "name": "Night Sky",
+  "description": "The real night sky: catalogued stars and deep-sky objects at their true positions, a Milky Way ray-marched from a model of the Galaxy, physically based light pollution and sky glow, meteors, view-independent sky and fog colour, and stars that fade with the sun's altitude. Star and deep-sky data: Yale Bright Star Catalogue and OpenNGC (CC BY-SA 4.0); see assets/nightsky/sky/SOURCES.txt.",
+  "authors": ["Faevon"],
+  "license": "MPL-2.0",
+  "environment": "client",
+  "mixins": ["nightsky.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.17.2",
+    "minecraft": "~26.3",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "atmospherics": "*",
+    "voxy": "*"
+  }
+}
