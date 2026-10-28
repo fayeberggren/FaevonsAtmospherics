@@ -28,7 +28,15 @@ const int PLANETARY_NEBULA = 3;
 const int EMISSION_NEBULA = 4;
 const int REFLECTION_NEBULA = 5;
 const int SUPERNOVA_REMNANT = 6;
-const float FLAG_DUST_LANE = 1.0;
+// Shape flags, as in tools/build_sky_catalogues.py.
+const int FLAG_DUST_LANE = 1;
+const int FLAG_RING = 2;
+const int FLAG_HOURGLASS = 4;
+const int FLAG_EYES = 8;
+const int FLAG_SHELL = 16;
+
+const vec3 OXYGEN_COLOR = vec3(0.55, 1.0, 0.85);
+const vec3 HYDROGEN_COLOR = vec3(1.0, 0.45, 0.50);
 
 // Every profile below is normalised to the object's total light, and its scale lengths are kept at least about a pixel,
 // so an object too small to resolve keeps its catalogued brightness as a point-like glow rather than vanishing or
@@ -113,28 +121,74 @@ float giants(vec2 s, vec2 perPixelX, vec2 perPixelY, float rc, float rt, float m
     return light;
 }
 
-// A planetary nebula: a bright ring around a fainter inner disc, teal-green from oxygen emission.
-vec3 planetary(vec2 s, float a, float b, float flux, float pixel) {
-    float r = length(vec2(s.x, s.y * a / max(b, 1.0e-6)));
-    float ringRadius = 0.75 * a;
-    float width = max(0.25 * a, 0.6 * pixel);
-    float inner = max(0.5 * a, 0.6 * pixel);
-    float ring = exp(-0.5 * pow((r - ringRadius) / width, 2.0));
-    float fill = 0.25 * exp(-0.5 * pow(r / inner, 2.0));
-    float total = 2.0 * PI * (ringRadius * width * 2.5066 + width * width) + 0.25 * 2.0 * PI * inner * inner;
-    return vec3(0.55, 1.0, 0.85) * flux * (ring + fill) / (total * b / a);
+// A planetary nebula, teal-green with oxygen light and pinker toward its edge: a filled ellipse brightening toward its
+// rim, or by its flags a bright ring around a faint inner disc (the Ring and Helix), a teal hourglass across its minor
+// axis inside fainter, redder ears (the Dumbbell), or a disc with two dark eyes along its major axis (the Owl). Each keeps its
+// total light, and one too small to resolve stays a point-like glow.
+vec3 planetary(vec2 s, float a, float b, float flux, int flags, float pixel, float seed) {
+    float ae = max(a, 0.6 * pixel);
+    float be = max(b, 0.6 * pixel);
+    vec2 u = s / vec2(ae, be);
+    float r = length(u);
+    float soft = max(0.08, pixel / be);
+    float edge = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, r);
+    float profile;
+    float mean;
+    float hourglass = 1.0;
+    if ((flags & FLAG_RING) != 0) {
+        profile = exp(-0.5 * pow((r - 0.75) / max(0.2, soft), 2.0)) + 0.12 * exp(-0.5 * pow(r / 0.5, 2.0));
+        mean = 0.58;
+    } else if ((flags & FLAG_HOURGLASS) != 0) {
+        float across = abs(u.y) / max(r, 1.0e-4);
+        hourglass = smoothstep(0.4, 0.85, across) * smoothstep(1.0, 0.75, r) + exp(-6.0 * r * r);
+        profile = (0.12 + 1.1 * hourglass) * edge;
+        mean = 0.45;
+    } else {
+        profile = (0.6 + 0.4 * smoothstep(0.5, 0.95, r)) * edge;
+        mean = 0.7;
+        if ((flags & FLAG_EYES) != 0) {
+            vec2 eye = vec2(abs(u.x) - 0.3, u.y);
+            profile *= 1.0 - 0.65 * exp(-0.5 * dot(eye, eye) / (0.17 * 0.17));
+            mean = 0.64;
+        }
+    }
+    // Soft internal clouds once resolved.
+    float clouds = lognormal(turbulence(vec3(u * 3.0, seed), 1.0, pixel / ae * 3.0, 5), 0.25);
+    vec3 color = mix(OXYGEN_COLOR, mix(OXYGEN_COLOR, HYDROGEN_COLOR, 0.5), smoothstep(0.6, 1.0, r));
+    color = mix(HYDROGEN_COLOR, color, clamp(hourglass, 0.0, 1.0));
+    return color * flux * profile * clouds / (PI * ae * be * mean);
 }
 
-// A diffuse nebula: an elliptical Gaussian glow broken into filaments, keeping its total light.
-float nebula(vec2 s, float a, float b, float flux, float pixel, float seed) {
-    float sa = max(a / 2.0, 0.6 * pixel);
-    float sb = max(b / 2.0, 0.6 * pixel);
-    float glow = flux / (2.0 * PI * sa * sb) * exp(-0.5 * (pow(s.x / sa, 2.0) + pow(s.y / sb, 2.0)));
-    vec3 p = vec3(s / a * 4.0, seed);
-    float smallest = pixel / a * 4.0;
-    float filaments = ridges(turbulence(p, 1.0, smallest, 5), 0.35);
-    float knots = lognormal(turbulence(p + vec3(3.7, 1.9, 0.0), 1.5, smallest, 5), 0.35);
-    return glow * (0.7 + 0.3 * filaments) * knots;
+// A diffuse nebula of the given colour: an elliptical glow with a ragged edge, its gas in soft clouds and knots down to
+// the pixel; or, by its flag, a shell brightest along one side, braided with filaments that run along it (the
+// Crescent). A supernova remnant is a smooth bluish-white inner glow wrapped in a network of thin red filaments (the
+// Crab). Each keeps its total light.
+vec3 nebula(vec2 s, float a, float b, float flux, int kind, int flags, vec3 tint, float pixel, float seed) {
+    float sa = max(a, 0.6 * pixel);
+    float sb = max(b, 0.6 * pixel);
+    vec2 u = s / vec2(sa, sb);
+    vec3 p = vec3(u * 3.0, seed);
+    float smallest = pixel / sa * 3.0;
+    float r = length(u) * exp(0.12 * turbulence(p * 0.7 + 4.1, 1.0, smallest * 0.7, 4).x);
+    float clouds = lognormal(turbulence_with_gain(p, 1.0, smallest, 8, 0.55), 0.5);
+    float profile;
+    float mean;
+    if ((flags & FLAG_SHELL) != 0) {
+        float side = 0.12 + 0.88 * pow(0.5 + 0.5 * dot(normalize(u + 1.0e-4), vec2(cos(seed), sin(seed))), 2.5);
+        float rim = exp(-0.5 * pow((r - 0.8) / 0.1, 2.0));
+        vec3 alongRim = vec3(normalize(u + 1.0e-4) * 1.5, r * 14.0);
+        float strands = lognormal(turbulence(alongRim, 1.0, smallest / 3.0 * 14.0, 6), 0.6);
+        profile = (rim * side * strands + 0.1 * smoothstep(0.85, 0.5, r)) * clouds;
+        mean = 0.2;
+    } else if (kind == SUPERNOVA_REMNANT) {
+        float filaments = ridges(turbulence(p * 2.0 + 2.2, 1.0, smallest * 2.0, 5), 0.2) * smoothstep(1.05, 0.5, r);
+        float inner = exp(-2.0 * r * r) * smoothstep(1.1, 0.9, r);
+        return flux * (vec3(0.85, 0.9, 1.0) * 0.6 * inner + HYDROGEN_COLOR * 0.18 * filaments) / (PI * sa * sb * 0.38);
+    } else {
+        profile = exp(-2.0 * r * r) * clouds;
+        mean = 0.43;
+    }
+    return tint * flux * profile / (PI * sa * sb * mean);
 }
 
 void main() {
@@ -153,10 +207,12 @@ void main() {
     float flux = data.x;
     float seed = data.w;
 
+    int flags = int(data.z + 0.5);
+
     vec3 light = vec3(0.0);
     float points = 0.0;
     if (kind == GALAXY) {
-        light = galaxy(s, a, b, flux, data.y, data.z >= FLAG_DUST_LANE, pixel, seed);
+        light = galaxy(s, a, b, flux, data.y, (flags & FLAG_DUST_LANE) != 0, pixel, seed);
     } else if (kind == GLOBULAR_CLUSTER) {
         float rc = max(a / 12.0, 0.7 * pixel);
         float rt = 1.2 * a;
@@ -167,12 +223,10 @@ void main() {
         float magnitude = -2.5 * log10_of(flux) + 4.12;
         points = giants(s, perPixelX, perPixelY, rc, rt, magnitude, limiting_magnitude_for(background + glow), pixel, seed);
     } else if (kind == PLANETARY_NEBULA) {
-        light = planetary(s, a, b, flux, pixel);
+        light = planetary(s, a, b, flux, flags, pixel, seed);
     } else {
-        vec3 tint = kind == REFLECTION_NEBULA ? vec3(0.55, 0.70, 1.0)
-                : kind == SUPERNOVA_REMNANT ? vec3(1.0, 0.78, 0.65)
-                : vec3(1.0, 0.45, 0.50);
-        light = tint * nebula(s, a, b, flux, pixel, seed);
+        vec3 tint = kind == REFLECTION_NEBULA ? vec3(0.55, 0.70, 1.0) : HYDROGEN_COLOR;
+        light = nebula(s, a, b, flux, kind, flags, tint, pixel, seed);
     }
     vec3 color = glow_display(light * transmission, 0.0, background) + vec3(1.0, 0.95, 0.88) * points * transmission;
     fragColor = vec4(color, 1.0);

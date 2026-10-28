@@ -7,8 +7,8 @@ import java.util.List;
 import org.joml.Vector3f;
 
 // The deep-sky catalogue as the uniform block deep_sky.vsh reads: four vec4 per object, giving its centre and kind,
-// its major and minor axes across the sky with their half-lengths, and its total light, bulge fraction, flags and a
-// seed. The shaders draw one quad per object from the vertex index alone, so no vertex buffer is needed.
+// its major and minor axes across the sky with their half-lengths, and its total light, bulge fraction, shape flags and
+// a seed. The shaders draw one quad per object from the vertex index alone, so no vertex buffer is needed.
 final class DeepSkyObjects {
     static final List<SkyCatalogues.DeepSkyObject> OBJECTS = SkyCatalogues.deepSky();
     static final int COUNT = OBJECTS.size();
@@ -46,7 +46,7 @@ final class DeepSkyObjects {
             builder.putVec4(centre.x, centre.y, centre.z, object.kind().ordinal())
                     .putVec4(major.x, major.y, major.z, semiMajor)
                     .putVec4(minor.x, minor.y, minor.z, semiMinor)
-                    .putVec4(light, object.bulgeFraction(), object.dustLane() ? 1.0F : 0.0F, seed);
+                    .putVec4(light, object.bulgeFraction(), object.shapeFlags(), seed);
         }
         return builder.get();
     }

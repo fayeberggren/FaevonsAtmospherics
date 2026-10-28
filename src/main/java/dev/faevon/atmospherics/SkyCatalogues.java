@@ -17,9 +17,10 @@ final class SkyCatalogues {
     record Star(float rightAscension, float declination, float magnitude, float colorIndex) {
     }
 
-    // Diameters in arcminutes; position angle of the major axis in degrees from north through east.
+    // Diameters in arcminutes; position angle of the major axis in degrees from north through east. Shape flags are
+    // the FLAG_ bits of tools/build_sky_catalogues.py, read by deep_sky.fsh.
     record DeepSkyObject(Kind kind, float rightAscension, float declination, float majorDiameter, float minorDiameter,
-            float positionAngle, float magnitude, float bulgeFraction, boolean dustLane) {
+            float positionAngle, float magnitude, float bulgeFraction, int shapeFlags) {
     }
 
     // Stars fainter than this are generated, not catalogued.
@@ -49,7 +50,7 @@ final class SkyCatalogues {
             for (int i = 0; i < count; i++) {
                 Kind kind = kinds[in.readUnsignedByte()];
                 objects.add(new DeepSkyObject(kind, in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat(),
-                        in.readFloat(), in.readFloat(), (in.readByte() & 1) != 0));
+                        in.readFloat(), in.readFloat(), in.readUnsignedByte()));
             }
             return objects;
         } catch (IOException e) {

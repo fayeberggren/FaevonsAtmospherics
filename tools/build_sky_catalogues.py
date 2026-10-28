@@ -14,7 +14,7 @@ Outputs (big-endian, read by SkyCatalogues.java):
                       float V magnitude, float B-V colour index. Stars to V 6.5, where the catalogue is complete.
     deep_sky.bin      int count, then per object: byte kind, float right ascension, float declination,
                       float major and minor diameter (arcminutes), float position angle (degrees, north through east),
-                      float V magnitude, float bulge fraction (galaxies), byte flags.
+                      float V magnitude, float bulge fraction (galaxies), byte shape flags.
     The deep-sky file is derived from OpenNGC and is therefore licensed CC BY-SA 4.0; see SOURCES.txt.
 """
 
@@ -28,7 +28,10 @@ import sys
 BRIGHT_STAR_LIMIT = 6.5
 
 GALAXY, GLOBULAR, OPEN_CLUSTER, PLANETARY, EMISSION, REFLECTION, SUPERNOVA_REMNANT = range(7)
-FLAG_DUST_LANE = 1
+# Shapes the sky shader draws beyond its kind's usual one: a dust lane along a galaxy's major axis; a planetary nebula
+# that is a ring, an hourglass across its minor axis inside a fainter ellipse, or a disc with two dark eyes along its
+# major axis; an emission nebula that is a shell, brightest along one side.
+FLAG_DUST_LANE, FLAG_RING, FLAG_HOURGLASS, FLAG_EYES, FLAG_SHELL = 1, 2, 4, 8, 16
 
 KINDS = {
     'G': GALAXY, 'GPair': GALAXY, 'GTrpl': GALAXY, 'GGroup': GALAXY,
@@ -62,6 +65,23 @@ EXCLUDED = {
     'NGC0224', 'NGC0221', 'NGC0205', 'NGC0598',
     'NGC1976', 'NGC1982', 'NGC6523', 'NGC6514', 'NGC6618', 'NGC2237', 'NGC7000', 'NGC3372', 'NGC6992', 'NGC6960',
     'C099', 'NGC2070', 'IC4715', 'M040', 'NGC6994', 'NGC6611',
+}
+
+# OpenNGC lists these reflection nebulae only as nebulae.
+KIND_OVERRIDES = {'NGC7023': REFLECTION, 'NGC6729': REFLECTION}
+
+# Famous objects whose look depends on a shape OpenNGC does not record, some with their full extent (major and minor
+# diameter in arcminutes, position angle in degrees) where OpenNGC gives only the bright core or no orientation.
+SHAPES = {
+    'NGC4594': (FLAG_DUST_LANE, None),               # the Sombrero's lane crosses a bulge too round for the rule below
+    'NGC5128': (FLAG_DUST_LANE, None),               # Centaurus A
+    'NGC6720': (FLAG_RING, (1.4, 1.0, 60.0)),        # the Ring Nebula (M57)
+    'NGC7293': (FLAG_RING, None),                    # the Helix Nebula
+    'NGC6853': (FLAG_HOURGLASS, (8.0, 5.7, 125.0)),  # the Dumbbell Nebula (M27)
+    'NGC3587': (FLAG_EYES, (3.4, 3.3, 120.0)),       # the Owl Nebula (M97)
+    'NGC0650': (0, (2.7, 1.8, 40.0)),                # the Little Dumbbell (M76), its bright bar
+    'NGC6302': (0, (3.0, 0.9, 100.0)),               # the Bug Nebula, its lobes
+    'NGC6888': (FLAG_SHELL, (18.0, 12.0, 45.0)),     # the Crescent Nebula
 }
 
 # Famous companions that belong with catalogued objects, and the second half of the Double Cluster (C14).
@@ -174,7 +194,7 @@ def build_deep_sky(ngc_path, addendum_path):
         if row is None or name in seen or name in EXCLUDED:
             continue
         seen.add(name)
-        kind = KINDS.get(row['Type'])
+        kind = KIND_OVERRIDES.get(name, KINDS.get(row['Type']))
         if kind is None:
             continue
         ra = sexagesimal(row['RA'], True)
@@ -194,6 +214,10 @@ def build_deep_sky(ngc_path, addendum_path):
         flags = 0
         if kind == GALAXY and minor / major < 0.3 and bulge < 1.0:
             flags |= FLAG_DUST_LANE
+        shape, extent = SHAPES.get(name, (0, None))
+        flags |= shape
+        if extent is not None:
+            major, minor, angle = extent
         objects.append((kind, ra, dec, major, minor, angle, vmag, bulge, flags))
     return objects + MANUAL
 
