@@ -159,12 +159,13 @@ public final class NightSkyRenderer {
         float seconds = (System.nanoTime() % TIME_WRAP_NANOS) / 1.0E9F;
         // The in-game day picks which nights have a meteor shower; wrapped to keep shader hashes precise.
         ClientLevel level = Minecraft.getInstance().level;
-        float night = level == null ? 0.0F : (float) Math.floorMod(Math.floorDiv(level.getOverworldClockTime(), 24000L), NIGHT_WRAP);
+        long clock = level == null ? 0L : level.getOverworldClockTime();
+        float night = (float) Math.floorMod(Math.floorDiv(clock, 24000L), NIGHT_WRAP);
 
         uniforms.rotate();
         try (GpuBufferSlice.MappedView view = uniforms.currentBuffer().map(false, true)) {
             Std140Builder builder = Std140Builder.intoBuffer(view.data());
-            builder.putMat4f(SkyFrames.celestialToWorld(state.starAngle, celestialToWorld))
+            builder.putMat4f(SkyFrames.celestialToWorld(state.starAngle + SkyFrames.seasonAngle(clock), celestialToWorld))
                     .putMat4f(SkyFrames.CELESTIAL_TO_GALACTIC)
                     .putVec4(sun.x, sun.y, sun.z, 0.0F)
                     .putVec4(moon.x, moon.y, moon.z, 0.0F)

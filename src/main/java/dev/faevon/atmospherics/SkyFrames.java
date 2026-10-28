@@ -8,9 +8,12 @@ import org.joml.Vector3f;
 // sits at +Y for sun angle 0, and -Y is overhead at midnight. Its poles lie on the horizon, -X to the north and +X
 // to the south, so the sky turns as it does from Earth's equator, and at midnight +Z is due east.
 final class SkyFrames {
-    // Minecraft's sky has no seasons: every night the same stars stand at the same place at the same hour. That hour
-    // is chosen as a late-summer night, when right ascension 20h is on the meridian at midnight: the galactic core
-    // stands highest in the evening, Cygnus overhead around midnight, and Andromeda climbs in the east toward dawn.
+    // The sky's seasons run on the world's clock. A year is twelve of Minecraft's 8-day lunar months, 96 days; over it
+    // the stars on the meridian at midnight run once around the sky, about 15 minutes of right ascension each night,
+    // so every part of the sky is seen at night in its season. The year starts on day 0 as a late-summer night, with
+    // right ascension 20h on the meridian at midnight: the galactic core high in the evening, Cygnus overhead around
+    // midnight and Andromeda climbing in the east toward dawn; Orion rules the nights half a year later.
+    static final long YEAR_TICKS = 96L * 24000L;
     private static final double MIDNIGHT_RIGHT_ASCENSION_HOURS = 20.0;
 
     // Equatorial coordinates (J2000) to the celestial frame, and galactic coordinates (IAU 1958, as tabulated for
@@ -51,6 +54,12 @@ final class SkyFrames {
     // Matches SkyRenderer.renderSunMoonAndStars: rotate -90 degrees about Y, then by the body's angle about X.
     static Matrix4f celestialToWorld(float angleRadians, Matrix4f dest) {
         return dest.rotationY((float) (-Math.PI / 2.0)).rotateX(angleRadians);
+    }
+
+    // How far ahead of the sun the stars have turned at this point of the year, in radians: the stars gain one turn a
+    // year on the sun, so each night they stand a little further west at the same hour.
+    static float seasonAngle(long clockTicks) {
+        return (float) (2.0 * Math.PI * Math.floorMod(clockTicks, YEAR_TICKS) / YEAR_TICKS);
     }
 
     // Direction of a body that vanilla draws at +Y of its own rotation (sun and moon).
