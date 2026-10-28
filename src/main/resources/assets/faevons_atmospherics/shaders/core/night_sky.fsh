@@ -8,6 +8,8 @@
 #include <faevons_atmospherics:noise.glsl>
 #include <faevons_atmospherics:galaxy_map.glsl>
 #include <faevons_atmospherics:dark_nebulae.glsl>
+#include <faevons_atmospherics:bright_nebulae.glsl>
+#include <faevons_atmospherics:magellanic_clouds.glsl>
 #include <faevons_atmospherics:star_image.glsl>
 
 // The Milky Way baked by galaxy_bake.fsh: light in units of the natural zenith sky, and the optical depth of dust in front
@@ -304,8 +306,10 @@ void main() {
         float texelAngle = radians(180.0 * GALAXY_LATITUDE_K / sinh(GALAXY_LATITUDE_K)) / float(textureSize(GalaxySampler, 0).y)
                 * galaxy_texel_scale(latitude);
         vec4 baked = galaxy_sample(galaxy_uv(galactic), log2(max(pixelAngle / texelAngle, 1.0)));
-        // The Milky Way's light above the high-latitude starlight, as far as the view resolves it, is drawn as stars.
-        vec3 galaxy = baked.rgb * transmission;
+        // The Milky Way's light above the high-latitude starlight, as far as the view resolves it, is drawn as stars. The
+        // Magellanic Clouds are near enough that half their light, in supergiants and clusters, turns grainy too.
+        vec3 magellanic = magellanic_clouds(galactic, 4.0 * pixelAngle) * transmission;
+        vec3 galaxy = baked.rgb * transmission + 0.5 * magellanic;
         float galaxyLuminance = dot(galaxy, LUMA);
         float floorUnits = STARLIGHT_FLOOR * transmission;
         float excess = max(galaxyLuminance - floorUnits, 0.0);
@@ -316,7 +320,9 @@ void main() {
         vec4 nebulae = dark_nebulae(galactic, 4.0 * pixelAngle);
         vec3 glow = (galaxy - excess * stars.x * chroma) * nebulae.rgb;
         galaxy = glow + excess * chroma * stars.yzw * mix(nebulae.rgb, vec3(1.0), FOREGROUND_STARS);
-        vec3 light = galaxy + (andromeda(galactic, pixelAngle) + triangulum(galactic, pixelAngle)) * transmission;
+        // Farther galaxies are too far for their stars to resolve; they stay glows, sharp to the pixel.
+        vec3 light = galaxy + 0.5 * magellanic + (andromeda(galactic, pixelAngle) + triangulum(galactic, pixelAngle)
+                + bright_nebulae(galactic, 4.0 * pixelAngle)) * transmission;
         // Each part of the sky's glow is seen by its own contrast against the sky, so it fades into a brightening
         // sky, the bright core outlasts the faint arms, and the core does not saturate.
         color += glow_display(light, floorUnits, background);

@@ -114,134 +114,6 @@ float disc_dust(vec3 p, float r, float arms, float fromSun, float smallestFeatur
     return diffuse + clouds + centralZone;
 }
 
-// --- Emission nebulae ---
-
-// The large hydrogen nebulae that show to the eye or in wide photographs, from their catalogued positions: (l, b) in
-// degrees, distance in kpc and angular radius in degrees; peak surface brightness (in units of the natural sky), axis
-// ratio, tilt of the long axis (degrees, from increasing longitude toward north), and shape: 0 for a filled cloud, or the
-// inner radius of a shell as a fraction of the outer one. The ray adds each nebula's light where it passes the
-// nebula's distance, so dust in front of it dims and reddens it.
-const int NEBULA_COUNT = 20;
-const vec4 NEBULA_PLACE[NEBULA_COUNT] = vec4[](
-    vec4(287.6, -0.8, 2.3, 1.0),     // Carina Nebula (NGC 3372)
-    vec4(85.3, -0.6, 0.8, 1.3),      // North America and Pelican (NGC 7000, IC 5070)
-    vec4(209.0, -19.4, 0.41, 0.35),  // Orion Nebula (M42)
-    vec4(206.5, -1.6, 1.5, 0.65),    // Rosette Nebula (C49) around the cluster C50
-    vec4(6.0, -1.2, 1.25, 0.4),      // Lagoon Nebula (M8)
-    vec4(7.0, -0.25, 1.3, 0.15),     // Trifid Nebula (M20)
-    vec4(16.95, 0.8, 1.7, 0.25),     // Eagle Nebula (M16)
-    vec4(15.05, -0.67, 1.7, 0.15),   // Omega Nebula (M17)
-    vec4(134.8, 0.94, 2.0, 0.6),     // Heart Nebula (IC 1805)
-    vec4(137.2, 0.96, 2.0, 0.6),     // Soul Nebula (IC 1848)
-    vec4(160.6, -12.05, 0.45, 1.25), // California Nebula (NGC 1499)
-    vec4(99.3, 3.7, 0.9, 1.5),       // IC 1396
-    vec4(74.0, -8.6, 0.73, 1.5),     // Veil Nebula, a supernova remnant's shell
-    vec4(195.1, -12.0, 0.4, 4.0),    // Lambda Orionis ring (Sh2-264)
-    vec4(206.4, -16.8, 0.4, 7.0),    // Barnard's Loop
-    vec4(294.85, -1.65, 2.0, 0.5),   // Running Chicken Nebula (IC 2944)
-    vec4(353.2, 0.9, 1.7, 0.4),      // NGC 6357
-    vec4(351.1, 0.5, 1.7, 0.3),      // Cat's Paw Nebula (NGC 6334)
-    vec4(6.3, 23.6, 0.11, 5.0),      // Sh2-27 around Zeta Ophiuchi
-    vec4(258.0, -2.0, 0.45, 18.0)    // Gum Nebula
-);
-const vec4 NEBULA_SHAPE[NEBULA_COUNT] = vec4[](
-    vec4(3.0, 0.85, 30.0, 0.0),
-    vec4(0.8, 0.8, 10.0, 0.0),
-    vec4(30.0, 0.85, 60.0, 0.0),
-    vec4(0.5, 0.9, 0.0, 0.35),
-    vec4(2.5, 0.5, 5.0, 0.0),
-    vec4(1.5, 0.9, 0.0, 0.0),
-    vec4(1.0, 0.8, 30.0, 0.0),
-    vec4(3.0, 0.6, -20.0, 0.0),
-    vec4(0.3, 0.85, 0.0, 0.5),
-    vec4(0.25, 0.8, 0.0, 0.4),
-    vec4(0.25, 0.3, -40.0, 0.0),
-    vec4(0.25, 0.9, 0.0, 0.6),
-    vec4(0.25, 0.9, 0.0, 0.85),
-    vec4(0.1, 0.95, 0.0, 0.6),
-    vec4(0.12, 0.8, 90.0, 0.8),
-    vec4(0.4, 0.8, 0.0, 0.0),
-    vec4(0.5, 0.8, 0.0, 0.0),
-    vec4(0.5, 0.8, 0.0, 0.0),
-    vec4(0.06, 0.9, 0.0, 0.0),
-    vec4(0.04, 0.8, 0.0, 0.6)
-);
-
-// Surface brightness of a nebula toward dir, in units of the natural sky, before extinction.
-float nebula_light(int index, vec3 dir, float smallestAngle) {
-    vec4 place = NEBULA_PLACE[index];
-    vec4 shape = NEBULA_SHAPE[index];
-    vec3 centre = galactic_direction(place.x, place.y);
-    float radius = radians(place.w);
-    if (dot(dir, centre) < cos(1.6 * radius)) {
-        return 0.0;
-    }
-    vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), centre));
-    vec3 north = cross(centre, east);
-    float tilt = radians(shape.z);
-    vec3 major = cos(tilt) * east + sin(tilt) * north;
-    vec3 minor = cross(centre, major);
-    vec2 across = vec2(dot(dir, major), dot(dir, minor) / shape.y) / radius;
-    float r = length(across);
-    // Ragged edges, and gas gathered into filaments and knots on scales of a tenth of the nebula.
-    vec3 q = dir / radius + float(index) * vec3(3.1, 1.7, 2.3);
-    float smallest = smallestAngle / radius;
-    r *= exp(0.25 * turbulence(q, 1.5, smallest, 3).x);
-    float profile;
-    if (shape.w > 0.0) {
-        // A shell is brightest where the line of sight grazes it, just inside its outer edge.
-        float inner = shape.w;
-        profile = exp(-0.5 * pow((r - 0.5 * (1.0 + inner)) / (0.25 * (1.0 - inner) + 0.04), 2.0));
-    } else {
-        profile = exp(-2.5 * r * r) + 0.6 * exp(-25.0 * r * r);
-    }
-    float filaments = ridges(turbulence(q + vec3(5.3, 2.9, 7.1), 3.0, smallest, 6), 0.4);
-    float knots = lognormal(turbulence(q + vec3(1.1, 8.3, 4.6), 5.0, smallest, 6), 0.4);
-    return shape.x * profile * (0.35 + 0.65 * filaments) * knots * smoothstep(1.6, 1.2, r);
-}
-
-// --- The Magellanic Clouds ---
-
-// Light of the Large and Small Magellanic Clouds toward dir, in units of the natural sky. The Large Cloud (V 0.9) is a
-// nearly face-on disc with an off-centre bar and the Tarantula Nebula at the bar's north-east end; the Small Cloud
-// (V 2.7) is elongated. Both are clumpy with star-forming regions.
-vec3 magellanic_light(vec3 dir, float smallestAngle) {
-    vec3 light = vec3(0.0);
-    vec3 large = galactic_direction(280.47, -32.89);
-    if (dot(dir, large) > cos(radians(9.0))) {
-        vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), large));
-        vec3 north = cross(large, east);
-        // Disc major axis at position angle 170 degrees and the bar at 115, turned into the galactic frame.
-        vec2 s = degrees(vec2(dot(dir, east), dot(dir, north)));
-        vec2 discAxis = vec2(cos(radians(21.0)), sin(radians(21.0)));
-        vec2 barAxis = vec2(cos(radians(76.0)), sin(radians(76.0)));
-        float disc = exp(-length(vec2(dot(s, discAxis), dot(s, vec2(-discAxis.y, discAxis.x)) / 0.85)) / 1.6);
-        vec2 fromBar = s - 0.4 * vec2(-barAxis.y, barAxis.x);
-        float bar = exp(-0.5 * (pow(dot(fromBar, barAxis) / 1.7, 2.0) + pow(dot(fromBar, vec2(-barAxis.y, barAxis.x)) / 0.45, 2.0)));
-        vec3 q = dir * 60.0;
-        float clumps = lognormal(turbulence(q, 1.0, smallestAngle * 60.0, 6), 0.6);
-        light += vec3(0.86, 0.92, 1.0) * (1.0 * disc + 2.0 * bar) * clumps;
-        // The Tarantula Nebula (30 Doradus) and fainter star-forming regions.
-        float tarantula = exp(-0.5 * pow(degrees(length(dir - galactic_direction(279.46, -31.68))) / 0.12, 2.0));
-        float regions = smoothstep(2.0, 3.5, lognormal(turbulence(q + vec3(2.2, 7.1, 3.9), 2.0, smallestAngle * 60.0, 5), 0.8));
-        light += vec3(1.0, 0.45, 0.55) * (4.0 * tarantula + 0.6 * regions * disc);
-    }
-    vec3 small = galactic_direction(302.81, -44.33);
-    if (dot(dir, small) > cos(radians(5.0))) {
-        vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), small));
-        vec3 north = cross(small, east);
-        // Body elongated at position angle 45 degrees.
-        float tilt = radians(44.0);
-        vec3 major = cos(tilt) * east + sin(tilt) * north;
-        vec3 minor = cross(small, major);
-        vec2 s = degrees(vec2(dot(dir, major), dot(dir, minor)));
-        float body = exp(-0.5 * (pow(s.x / 1.0, 2.0) + pow(s.y / 0.45, 2.0)));
-        float clumps = lognormal(turbulence(dir * 60.0 + vec3(4.4, 1.2, 9.9), 1.5, smallestAngle * 60.0, 6), 0.5);
-        light += vec3(0.88, 0.92, 1.0) * 1.6 * body * clumps;
-    }
-    return light;
-}
-
 void main() {
     vec2 uv = gl_FragCoord.xy / BakeSize.xy;
     vec3 dir = galaxy_direction(uv);
@@ -287,17 +159,6 @@ void main() {
         emitted += vec3(1.0, 0.32, 0.42) * 0.25 * hii;
 
         light += emitted * transmission;
-        // Nebulae whose distance falls within this step. These named nebulae are all seen through at most about 1.5
-        // magnitudes of dust, so the turbulent layer's chance clouds are not allowed to hide them.
-        for (int n = 0; n < NEBULA_COUNT; n++) {
-            float distance = NEBULA_PLACE[n].z;
-            if (distance >= travelled && distance < next) {
-                vec3 seen = exp(-min(depth + 0.5 * stepDepth, vec3(1.4) * REDDENING));
-                vec3 nebula = vec3(1.0, 0.36, 0.46) * nebula_light(n, dir, 2.0 * texel);
-                light += nebula * seen;
-                unextinguished += nebula;
-            }
-        }
         unextinguished += emitted;
         depth += stepDepth;
         travelled = next;
@@ -306,11 +167,6 @@ void main() {
             break;
         }
     }
-    // The Magellanic Clouds lie far beyond the Galaxy, behind all of its dust along the line.
-    vec3 clouds = magellanic_light(dir, 2.0 * texel);
-    light += clouds * exp(-depth);
-    unextinguished += clouds;
-
     float effectiveDepth = log(max(unextinguished.g, 1.0e-9) / max(light.g, 1.0e-9));
     // A ray stopped by a dense cloud keeps only the little light in front of it, so its depth is the cloud's.
     if (depth.g > 8.3) {
