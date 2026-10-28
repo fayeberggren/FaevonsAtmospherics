@@ -24,6 +24,8 @@ layout(location = 0) out vec4 fragColor;
 // (from a sixth of the natural sky at the poles to a third or more near the plane), so only the Milky Way's light above
 // that is added.
 const float STARLIGHT_FLOOR = 0.4;
+// Share of the Milky Way's stars that lie in front of the nearby dark clouds.
+const float FOREGROUND_STARS = 0.25;
 const vec3 AIRGLOW_COLOR = vec3(0.45, 1.0, 0.55);
 
 // --- The baked Milky Way ---
@@ -302,19 +304,18 @@ void main() {
         float texelAngle = radians(180.0 * GALAXY_LATITUDE_K / sinh(GALAXY_LATITUDE_K)) / float(textureSize(GalaxySampler, 0).y)
                 * galaxy_texel_scale(latitude);
         vec4 baked = galaxy_sample(galaxy_uv(galactic), log2(max(pixelAngle / texelAngle, 1.0)));
-        // The nearby dark clouds in front of nearly all of it, at full resolution.
-        vec4 nebulae = dark_nebulae(galactic, 4.0 * pixelAngle);
-        baked.rgb *= nebulae.rgb;
         // The Milky Way's light above the high-latitude starlight, as far as the view resolves it, is drawn as stars.
         vec3 galaxy = baked.rgb * transmission;
         float galaxyLuminance = dot(galaxy, LUMA);
         float floorUnits = STARLIGHT_FLOOR * transmission;
-        float excess = galaxyLuminance - floorUnits;
-        if (excess > 0.0) {
-            vec4 stars = galaxy_stars(galactic, perPixelX, perPixelY);
-            vec3 chroma = galaxy / max(galaxyLuminance, 1.0e-6);
-            galaxy += excess * chroma * (stars.yzw - stars.x);
-        }
+        float excess = max(galaxyLuminance - floorUnits, 0.0);
+        vec3 chroma = galaxy / max(galaxyLuminance, 1.0e-6);
+        vec4 stars = excess > 0.0 ? galaxy_stars(galactic, perPixelX, perPixelY) : vec4(0.0);
+        // The nearby dark clouds stand in front of nearly all of it, at full resolution. The remaining glow lies behind
+        // them; of the stars, a share stands in front, as foreground stars do over the real Pipe Nebula and Coalsack.
+        vec4 nebulae = dark_nebulae(galactic, 4.0 * pixelAngle);
+        vec3 glow = (galaxy - excess * stars.x * chroma) * nebulae.rgb;
+        galaxy = glow + excess * chroma * stars.yzw * mix(nebulae.rgb, vec3(1.0), FOREGROUND_STARS);
         vec3 light = galaxy + (andromeda(galactic, pixelAngle) + triangulum(galactic, pixelAngle)) * transmission;
         // Each part of the sky's glow is seen by its own contrast against the sky, so it fades into a brightening
         // sky, the bright core outlasts the faint arms, and the core does not saturate.

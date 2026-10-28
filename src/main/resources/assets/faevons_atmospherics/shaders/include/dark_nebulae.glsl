@@ -65,6 +65,9 @@ const vec4 DARK_NEBULA_SHAPE[DARK_NEBULA_COUNT] = vec4[](
     vec4(5.0, 0.4, 3.0, 0.1)
 );
 
+// The catalogued extinctions are through each cloud's densest core; most of a cloud is thinner than that.
+const float DARK_NEBULA_OPACITY = 0.7;
+
 // Transmission of the light behind the named dark clouds toward g (rgb, reddened as dust reddens it), and the visual
 // optical depth they put in front of stars (a). Structure finer than smallestAngle (radians), about three pixels, is
 // left out so it never shows as pixel grain.
@@ -105,9 +108,9 @@ vec4 dark_nebulae(vec3 g, float smallestAngle) {
         }
         // Clumps and faint strands inside, somewhat drawn out along the spine as real filaments are.
         vec3 q = vec3(0.7 * s.x / cloudWidth, s.y / cloudWidth, seed + 9.0);
-        float density = lognormal(turbulence(q, 1.5, sf, 4), 0.5);
-        float strands = ridges(turbulence(q + vec3(3.1, 7.7, 0.0), 2.0, sf, 4), 0.5);
-        float tau = shape.z / 1.086 * envelope * density * (0.75 + 0.25 * strands);
+        float density = lognormal(turbulence(q, 1.5, sf, 9), 0.5);
+        float strands = ridges(turbulence(q + vec3(3.1, 7.7, 0.0), 2.0, sf, 8), 0.5);
+        float tau = DARK_NEBULA_OPACITY * shape.z / 1.086 * envelope * density * (0.75 + 0.25 * strands);
         float behind = 1.0 - shape.w;
         transmission *= shape.w + behind * exp(-tau * REDDENING);
         depth += behind * tau;

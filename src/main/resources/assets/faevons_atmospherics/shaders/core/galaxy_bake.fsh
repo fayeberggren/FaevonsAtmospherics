@@ -319,7 +319,7 @@ void main() {
     // Generated stars lie in front of much of the dust that dims the Milky Way's light (this share of its effective
     // depth) and behind most of the nearby named dark clouds (this share of theirs).
     const float GALAXY_DUST_SHARE = 0.6;
-    const float NEARBY_DUST_SHARE = 0.8;
-    float starDepth = GALAXY_DUST_SHARE * min(effectiveDepth, 8.0) + NEARBY_DUST_SHARE * dark_nebulae(dir, 2.0 * texel).a;
+    const float NEARBY_DUST_SHARE = 0.6;
+    float starDepth = GALAXY_DUST_SHARE * min(effectiveDepth, 8.0) + NEARBY_DUST_SHARE * dark_nebulae(dir, 8.0 * texel).a;
     fragColor = vec4(light, starDepth);
 }
