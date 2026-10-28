@@ -42,6 +42,9 @@ public final class LightPollution {
     static final double LAMP_LUMENS = 500.0;
     // A bare lamp sends half its light upward; how much of that escapes depends on the open sky it sees.
     private static final double UPWARD_SHARE = 0.5;
+    // Light from lamps that cannot see the sky still escapes through windows and doorways and off lit walls and roofs:
+    // this share of the light the sky does not take directly.
+    private static final double ESCAPE_SHARE = 0.05;
     // The sky a lamp sees is sampled with rays at these elevations (equal solid-angle bands) and azimuths, tested
     // against the ground height of the columns they cross out to SKY_RAY_REACH blocks.
     private static final double[] SKY_RAY_ELEVATIONS = {Math.asin(0.125), Math.asin(0.375), Math.asin(0.625), Math.asin(0.875)};
@@ -226,7 +229,8 @@ public final class LightPollution {
                             double share = 1.0 / (1.0 + PLATEAU_WEIGHT * equalNeighbours(layer, x, y, z, light));
                             double brightness = light / 15.0;
                             double lumens = LAMP_LUMENS * brightness * brightness * share;
-                            double direct = UPWARD_SHARE * lumens * openSky(ground, worldX + 0.5, worldY + 0.5, worldZ + 0.5);
+                            double open = openSky(ground, worldX + 0.5, worldY + 0.5, worldZ + 0.5);
+                            double direct = lumens * (UPWARD_SHARE * open + ESCAPE_SHARE * (1.0 - open));
                             lamps.add(worldX + 0.5, worldY + 0.5, worldZ + 0.5, lumens, direct);
                             totalLumens += lumens;
                             totalDirect += direct;
