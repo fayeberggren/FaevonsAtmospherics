@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.faevon.atmospherics.mixin",
+  "plugin": "dev.faevon.atmospherics.MixinPlugin",
+  "compatibilityLevel": "JAVA_22",
+  "client": [
+    "AtmosphericFogEnvironmentMixin",
+    "AtmosphericsLookTintMixin",
+    "MinecraftMixin",
+    "SkyRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

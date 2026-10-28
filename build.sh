@@ -13,5 +13,5 @@ VERSION="$(sed -n 's/.*"version": "\(.*\)".*/\1/p' src/main/resources/fabric.mod
 rm -rf build && mkdir -p build/classes
 javac --release 25 -proc:none -Xlint:all -cp "$CP:$(ls "$EXTRAS"/*.jar)" -d build/classes $(find src/main/java -name '*.java')
 cp -r src/main/resources/. build/classes/
-jar --create --file "build/nightsky-$VERSION.jar" -C build/classes .
-echo "build/nightsky-$VERSION.jar"
+jar --create --file "build/faevons-atmospherics-$VERSION.jar" -C build/classes .
+echo "build/faevons-atmospherics-$VERSION.jar"
