@@ -331,26 +331,29 @@ void main() {
         float texelAngle = radians(180.0 * GALAXY_LATITUDE_K / sinh(GALAXY_LATITUDE_K)) / float(textureSize(GalaxySampler, 0).y)
                 * galaxy_texel_scale(latitude);
         vec4 baked = galaxy_sample(galaxy_uv(galactic), log2(max(pixelAngle / texelAngle, 1.0)));
-        // The Milky Way's light above the high-latitude starlight, as far as the view resolves it, is drawn as stars. The
-        // Magellanic Clouds are near enough that half their light, in supergiants and clusters, turns grainy too.
+        // The Milky Way's light, as far as the view resolves it, is drawn as stars. The Magellanic Clouds are near
+        // enough that half their light, in supergiants and clusters, turns grainy too.
+        // Only the Milky Way's light above the high-latitude starlight counts, as that is part of the natural sky
+        // already; the floor is never taken from the light of anything beyond.
+        vec3 milkyWay = baked.rgb * transmission;
+        float milkyWayLuminance = dot(milkyWay, LUMA);
+        milkyWay *= max(milkyWayLuminance - STARLIGHT_FLOOR * transmission, 0.0) / max(milkyWayLuminance, 1.0e-6);
         vec3 magellanic = magellanic_clouds(galactic, 4.0 * pixelAngle) * transmission;
-        vec3 galaxy = baked.rgb * transmission + 0.5 * magellanic;
-        float galaxyLuminance = dot(galaxy, LUMA);
-        float floorUnits = STARLIGHT_FLOOR * transmission;
-        float excess = max(galaxyLuminance - floorUnits, 0.0);
-        vec3 chroma = galaxy / max(galaxyLuminance, 1.0e-6);
+        vec3 galaxy = milkyWay + 0.5 * magellanic;
+        float excess = dot(galaxy, LUMA);
+        vec3 chroma = galaxy / max(excess, 1.0e-6);
         vec4 stars = excess > 0.0 ? galaxy_stars(galactic, perPixelX, perPixelY) : vec4(0.0);
         // The nearby dark clouds stand in front of nearly all of it, at full resolution. The remaining glow lies behind
         // them; of the stars, a share stands in front, as foreground stars do over the real Pipe Nebula and Coalsack.
         vec4 nebulae = dark_nebulae(galactic, 4.0 * pixelAngle);
-        vec3 glow = (galaxy - excess * stars.x * chroma) * nebulae.rgb;
-        galaxy = glow + excess * chroma * stars.yzw * mix(nebulae.rgb, vec3(1.0), FOREGROUND_STARS);
+        galaxy = galaxy * (1.0 - stars.x) * nebulae.rgb
+                + excess * chroma * stars.yzw * mix(nebulae.rgb, vec3(1.0), FOREGROUND_STARS);
         // Farther galaxies are too far for their stars to resolve; they stay glows, sharp to the pixel.
         vec3 light = galaxy + 0.5 * magellanic + (andromeda(galactic, pixelAngle) + triangulum(galactic, pixelAngle)
                 + bright_nebulae(galactic, 4.0 * pixelAngle)) * transmission;
         // Each part of the sky's glow is seen by its own contrast against the sky, so it fades into a brightening
         // sky, the bright core outlasts the faint arms, and the core does not saturate.
-        color += glow_display(light, floorUnits, background);
+        color += glow_display(light, background);
 
         // Airglow: a faint green band 10 to 20 degrees above the horizon, seen only on the darkest nights.
         float airglow = exp(-pow((altitude_degrees(dir) - 12.0) / 9.0, 2.0));

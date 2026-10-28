@@ -262,6 +262,6 @@ void main() {
         vec3 tint = kind == REFLECTION_NEBULA ? vec3(0.55, 0.70, 1.0) : HYDROGEN_COLOR;
         light = nebula(s, a, b, flux, kind, flags, tint, pixel, seed);
     }
-    vec3 color = glow_display(light * transmission, 0.0, background) + vec3(1.0, 0.95, 0.88) * points * transmission;
+    vec3 color = glow_display(light * transmission, background) + vec3(1.0, 0.95, 0.88) * points * transmission;
     fragColor = vec4(color, 1.0);
 }

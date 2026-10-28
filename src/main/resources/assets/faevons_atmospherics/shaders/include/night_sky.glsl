@@ -184,14 +184,13 @@ const float GLOW_DISPLAY_GAIN = 0.4;
 const float GLOW_SATURATION = 0.45;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
-// Display colour of a glow (light in units of the natural sky) against the sky behind it, counting only its light
-// above floorUnits. Very bright glows (cores of globular clusters and galaxies) approach GLOW_DISPLAY_LIMIT smoothly
-// instead of clipping to a flat white disc.
+// Display colour of a glow (light in units of the natural sky) against the sky behind it. Very bright glows (cores of
+// globular clusters and galaxies) approach GLOW_DISPLAY_LIMIT smoothly instead of clipping to a flat white disc.
 const float GLOW_DISPLAY_LIMIT = 1.0;
 
-vec3 glow_display(vec3 light, float floorUnits, float backgroundLuminance) {
+vec3 glow_display(vec3 light, float backgroundLuminance) {
     float luminance = dot(light, LUMA);
-    float perceived = perceived_contrast(max(luminance - floorUnits, 0.0), backgroundLuminance);
+    float perceived = perceived_contrast(luminance, backgroundLuminance);
     vec3 chroma = mix(vec3(1.0), light / max(luminance, 1.0e-6), GLOW_SATURATION);
     float display = GLOW_DISPLAY_LIMIT * tanh(GLOW_DISPLAY_GAIN * perceived / GLOW_DISPLAY_LIMIT);
     return display * chroma;
