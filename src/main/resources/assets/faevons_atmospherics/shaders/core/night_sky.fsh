@@ -142,17 +142,20 @@ vec3 triangulum(vec3 g, float pixelAngle) {
 // --- The Milky Way's stars ---
 
 // The Milky Way's light is the light of its stars, so as much of it as the view resolves is drawn as stars rather than as
-// a smooth glow. On each of seven grids fixed to the sky (equal-area cells in longitude and the sine of latitude, from 0.4
-// degrees down to 0.006, each half the last), most cells hold one star placed anywhere in the cell, and each grid fine
+// a smooth glow. On each of eight grids fixed to the sky (equal-area cells in longitude and the sine of latitude, from 0.4
+// degrees down to 0.003, each half the last), most cells hold one star placed anywhere in the cell, and each grid fine
 // enough to resolve (cells about 2.5 pixels across or more) carries a share of the light, the finer grids more, as faint
-// stars hold most of it. Star brightness is spread log-normally, many faint and few bright, and each star is turned and
-// tinted at random. The glow keeps the light of the grids too fine to resolve, so zooming in turns more of it into stars
-// while the total light stays the same, and as a star's image shrinks on the sky its surface brightness rises, as through
-// optics. A star's image is smaller than half a cell, so only the four cells nearest the pixel can reach it. Returns the
-// share of the light the stars took (x) and the stars' light falling on this pixel, relative to the light, with its
-// colour (yzw).
+// stars hold most of it: about a tenth at a normal field of view, three quarters at 3 degrees and nearly all at half a
+// degree, so zoomed views show the Milky Way as the star field it is rather than a haze. Star brightness is spread
+// log-normally, many faint and few bright, and each star is turned and tinted at random. The glow keeps the light of the
+// grids too fine to resolve, so zooming in turns more of it into stars while the total light stays the same. Zooming
+// brightens a star's image by the optics' gain (zoom_reach), as it does the catalogued stars, rather than by how much
+// smaller a pixel has become, so the finer grids' stars stay faint and the coarse ones stand out. A star's image is
+// smaller than half a cell, so only the four cells nearest the pixel can reach it. Returns the share of the light the
+// stars took (x) and the stars' light falling on this pixel, relative to the light, with its colour (yzw).
 vec4 galaxy_stars(vec3 g, vec3 perPixelX, vec3 perPixelY) {
-    const int GRIDS = 7;
+    const int GRIDS = 8;
+    const float GRID_SHARE[GRIDS] = float[](0.05, 0.07, 0.10, 0.13, 0.18, 0.22, 0.13, 0.09);
     const float OCCUPANCY = 0.6;
     // Spread of the logarithm of star brightness.
     const float SPREAD = 1.0;
@@ -160,6 +163,9 @@ vec4 galaxy_stars(vec3 g, vec3 perPixelX, vec3 perPixelY) {
     const float CELLS_AROUND = 900.0;
     float pixelSolidAngle = max(length(cross(perPixelX, perPixelY)), 1.0e-14);
     float pixel = sqrt(pixelSolidAngle);
+    // A pixel's solid angle at the unzoomed field of view, over which the optics spread each star's gathered light.
+    float zoom = zoom_factor(ProjMat[1][1]);
+    float gathered = exp(0.4 * LN10 * zoom_reach(ProjMat[1][1])) / (pixelSolidAngle * zoom * zoom);
     float side = star_side(0.0, ScreenSize.y);
     float longitude = atan(g.y, g.x);
     float taken = 0.0;
@@ -172,7 +178,7 @@ vec4 galaxy_stars(vec3 g, vec3 perPixelX, vec3 perPixelY) {
         if (resolve <= 0.0) {
             break;
         }
-        float share = (0.05 + 0.015 * float(k)) * resolve;
+        float share = GRID_SHARE[k] * resolve;
         taken += share;
         vec2 position = vec2(longitude, g.z) / cell;
         vec2 nearest = floor(position - 0.5);
@@ -200,7 +206,7 @@ vec4 galaxy_stars(vec3 g, vec3 perPixelX, vec3 perPixelY) {
             // Equal-area cells: each covers cell^2 steradians.
             float flux = share * cell * cell / OCCUPANCY * brightness;
             vec2 pixels = pixel_offset(star - g, perPixelX, perPixelY);
-            float covered = flux * turned_square_coverage(pixels, side, 1.5707963 * place.z) / pixelSolidAngle;
+            float covered = flux * turned_square_coverage(pixels, side, 1.5707963 * place.z) * gathered;
             vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.82, 0.89, 1.0), fract(place.z * 7.13));
             stars += covered * mix(vec3(1.0), tint, 0.5);
         }

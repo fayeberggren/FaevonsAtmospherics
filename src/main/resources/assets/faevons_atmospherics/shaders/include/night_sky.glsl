@@ -200,13 +200,19 @@ vec3 glow_display(vec3 light, float floorUnits, float backgroundLuminance) {
 // Display brightness of a magnitude 0 star (a star image covering a whole pixel shows this much there).
 const float STAR_GAIN = 2.4;
 
+// Magnification relative to a 70 degree field of view, from the projection's vertical scale, ProjMat[1][1]; 1 for wider
+// views.
+float zoom_factor(float projectionScaleY) {
+    return max(projectionScaleY * tan(radians(35.0)), 1.0);
+}
+
 // Zooming in works like looking through optics: they gather more light from each star but cannot brighten an extended
 // glow, so stars brighten by 3.5 magnitudes per tenfold magnification relative to a 70 degree field of view (10x50
 // binoculars reach about 3.5 magnitudes fainter than the eye, a 5 inch telescope at 70x about 6.5), fainter stars come
 // into reach, and resolved stars stand out from the glows they make up. Takes the projection's vertical scale,
 // ProjMat[1][1].
 float zoom_reach(float projectionScaleY) {
-    return 3.5 * log10_of(max(projectionScaleY * tan(radians(35.0)), 1.0));
+    return 3.5 * log10_of(zoom_factor(projectionScaleY));
 }
 
 // Display brightness of a star of the given magnitude against a sky whose naked-eye limiting magnitude is `limit`, as
