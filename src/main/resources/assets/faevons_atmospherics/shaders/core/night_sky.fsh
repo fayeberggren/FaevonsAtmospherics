@@ -76,21 +76,25 @@ vec3 andromeda(vec3 g, float pixelAngle) {
     float rb = max(length(vec2(s.x, s.y / 0.75)), 0.5 * pixel);
     float bulge = 12.0 * exp(-4.07 * (pow(rb / 0.073, 1.0 / 2.2) - 1.0));
 
-    // Young star clouds along the 10 kpc ring, slightly bluer and patchy, and the bright star cloud NGC 206.
-    float ringProfile = exp(-0.5 * pow((radius - 0.73) / 0.1, 2.0));
+    // Young star clouds along the 10 kpc ring and fainter in the outer disc, bluer and clumpy down to the pixel, with
+    // pink star-forming knots among them, and the bright star cloud NGC 206.
+    float ringProfile = exp(-0.5 * pow((radius - 0.73) / 0.12, 2.0)) + 0.4 * exp(-0.5 * pow((radius - 1.15) / 0.15, 2.0));
     vec3 q = g * 2000.0;
-    float clumps = lognormal(turbulence(q, 1.0, pixelAngle * 2000.0, 5), 0.45);
+    float clumps = lognormal(turbulence_with_gain(q, 1.0, pixelAngle * 2000.0, 8, 0.65), 0.7);
+    float knots = smoothstep(2.5, 4.0, lognormal(turbulence(q * 3.0 + vec3(5.1, 2.2, 7.3), 1.0, pixelAngle * 6000.0, 5), 0.9));
     float ngc206Distance = degrees(length(g - galactic_direction(120.70, -22.09)));
-    float ngc206 = exp(-0.5 * pow(ngc206Distance / max(0.02, pixel), 2.0));
-    vec3 young = vec3(0.85, 0.9, 1.0) * (0.35 * ringProfile * disc * clumps + 0.35 * ngc206);
+    float ngc206 = exp(-0.5 * pow(ngc206Distance / max(0.02, pixel), 2.0)) * mix(1.0, clumps, 0.5);
+    vec3 young = vec3(0.78, 0.86, 1.0) * (0.5 * ringProfile * disc * clumps + 0.35 * ngc206)
+            + vec3(1.0, 0.5, 0.6) * 0.6 * ringProfile * disc * knots;
 
-    // Dust lanes: two tightly wound arms (7 degree pitch) about 400 pc wide whose course wanders and whose opacity
-    // varies along them, as M31's lanes do. They are averaged over the pixel, so they only show once resolved.
+    // Dust lanes: two tightly wound arms (7 degree pitch) about 400 pc wide whose course wanders, whose width varies and
+    // which break up into fragments along them, as M31's lanes do, over a fainter mottling of dust across the disc. They
+    // are averaged over the pixel, so they only show once resolved.
     float pitch = radians(7.0);
     float angle = atan(face.y, face.x);
-    float wander = 0.35 * turbulence(q * 0.1 + vec3(8.8, 1.1, 4.0), 1.0, pixelAngle * 200.0, 2).x;
+    float wander = 0.35 * turbulence(q * 0.1 + vec3(8.8, 1.1, 4.0), 1.0, pixelAngle * 200.0, 6).x;
     float phase = angle - log(max(radius, 0.05) / 0.5) / tan(pitch) + wander;
-    float laneWidth = 0.03 * exp(0.25 * turbulence(q * 0.2 + vec3(1.4, 6.6, 2.0), 1.0, pixelAngle * 400.0, 2).x);
+    float laneWidth = 0.03 * exp(0.45 * turbulence(q * 0.2 + vec3(1.4, 6.6, 2.0), 1.0, pixelAngle * 400.0, 5).x);
     float blurred = max(laneWidth, pixel / 0.225);
     float lanes = 0.0;
     for (int k = 0; k < 2; k++) {
@@ -99,10 +103,11 @@ vec3 andromeda(vec3 g, float pixelAngle) {
         float across = radius * abs(p) * sin(pitch);
         lanes += exp(-0.5 * pow(across / blurred, 2.0)) * laneWidth / blurred;
     }
-    float strength = mix(0.4, 1.0, smoothstep(-1.0, 1.0, turbulence(q + vec3(3.3, 8.1, 2.2), 0.4, pixelAngle * 2000.0, 3).x));
+    float fragments = smoothstep(-1.2, 0.8, turbulence(q * 0.6 + vec3(3.3, 8.1, 2.2), 1.0, pixelAngle * 1200.0, 6).x);
+    float mottling = 0.12 * lognormal(turbulence(q * 0.8 + vec3(7.7, 0.4, 5.5), 1.0, pixelAngle * 1600.0, 6), 0.8);
     // The near (north-west) side's lanes hide the bulge light behind them; on the far side they barely show.
     float near = mix(0.15, 1.0, smoothstep(-0.05, 0.05, s.y));
-    float tau = 0.6 * lanes * strength * near * smoothstep(0.15, 0.3, radius) * smoothstep(1.3, 0.9, radius);
+    float tau = (0.7 * lanes * fragments + mottling) * near * smoothstep(0.15, 0.3, radius) * smoothstep(1.3, 0.9, radius);
 
     vec3 warm = vec3(1.0, 0.85, 0.68);
     vec3 cool = vec3(0.82, 0.88, 1.0);
@@ -118,25 +123,39 @@ vec3 andromeda(vec3 g, float pixelAngle) {
     return light + warm * (m32 + m110);
 }
 
-// Triangulum (M33): V 5.7, an exponential disc (scale length 5.7') inclined 54 degrees, with two loose, clumpy arms and
-// the giant star-forming region NGC 604.
+// Triangulum (M33): V 5.7, an exponential disc (scale length 9') inclined 54 degrees with a small bright nucleus; two
+// loose main arms and fainter flocculent ones, in clumpy star clouds down to the pixel, threaded with fine dust and
+// strewn with pink star-forming knots, the giant NGC 604 the brightest of them.
 vec3 triangulum(vec3 g, float pixelAngle) {
     vec3 centre = galactic_direction(133.61, -31.33);
-    if (dot(g, centre) < cos(radians(0.8))) {
+    if (dot(g, centre) < cos(radians(0.9))) {
         return vec3(0.0);
     }
+    float pixel = degrees(pixelAngle);
     vec2 s = sky_offset(g, centre, 78.1);
     vec2 face = vec2(s.x, s.y / 0.59);
     float radius = length(face);
-    float disc = 6.75 * exp(-radius / 0.095) * smoothstep(0.65, 0.5, radius);
+    float disc = 2.7 * exp(-radius / 0.15) * smoothstep(0.8, 0.6, radius);
+    float nucleus = 4.0 * exp(-0.5 * pow(radius / max(0.006, 0.6 * pixel), 2.0));
     float pitch = radians(30.0);
-    float phase = atan(face.y, face.x) - log(max(radius, 0.01) / 0.1) / tan(pitch);
-    float arms = 0.5 + 0.5 * cos(2.0 * phase);
-    float clumps = lognormal(turbulence(g * 1500.0, 1.0, pixelAngle * 1500.0, 3), 0.3);
-    float structure = mix(1.0, (0.4 + 1.2 * arms) * clumps, smoothstep(0.02, 0.06, radius));
-    float pixel = degrees(pixelAngle);
-    float ngc604 = 0.6 * exp(-0.5 * pow(degrees(length(g - galactic_direction(133.755, -31.179))) / max(0.012, pixel), 2.0));
-    return vec3(0.82, 0.88, 1.0) * disc * structure + vec3(1.0, 0.5, 0.6) * ngc604;
+    float angle = atan(face.y, face.x);
+    float phase = angle - log(max(radius, 0.01) / 0.1) / tan(pitch);
+    vec3 q = g * 1500.0;
+    float wander = 0.5 * turbulence(q * 0.3 + vec3(2.7, 5.5, 1.3), 1.0, pixelAngle * 450.0, 4).x;
+    float arms = pow(0.5 + 0.5 * cos(2.0 * phase + wander), 2.0);
+    float flocculent = 0.5 + 0.5 * cos(3.0 * (angle - log(max(radius, 0.01) / 0.1) / tan(radians(40.0))) + 2.0 * wander);
+    // Star clouds are small: their clumping grows toward fine scales rather than in broad blotches.
+    float clumps = lognormal(turbulence_with_gain(q * 4.0, 1.0, pixelAngle * 6000.0, 6, 0.85), 0.45);
+    float structure = mix(1.0, (0.3 + 1.3 * arms + 0.3 * flocculent) * clumps, smoothstep(0.02, 0.1, radius));
+    float knots = smoothstep(2.0, 3.5, lognormal(turbulence(q * 3.0 + vec3(8.2, 3.3, 0.6), 1.0, pixelAngle * 4500.0, 5), 0.9))
+            * (0.2 + arms) * smoothstep(0.04, 0.1, radius);
+    float dust = 0.25 * smoothstep(0.3, 1.6, turbulence(q * 1.5 + vec3(4.1, 9.0, 2.6), 1.0, pixelAngle * 2250.0, 6).x)
+            * smoothstep(0.5, 0.2, radius);
+    float ngc604Distance = degrees(length(g - galactic_direction(133.755, -31.179)));
+    float ngc604 = 8.0 * exp(-0.5 * pow(ngc604Distance / max(0.006, pixel), 2.0)) * mix(1.0, clumps, 0.6);
+    vec3 light = vec3(0.82, 0.88, 1.0) * (disc * structure + nucleus)
+            + vec3(1.0, 0.5, 0.6) * ((0.4 + 2.0 * disc) * knots + ngc604);
+    return light * exp(-dust * REDDENING);
 }
 
 // --- The Milky Way's stars ---
