@@ -22,6 +22,9 @@ layout(location = 3) flat out float limit;
 layout(location = 4) flat out float transmission;
 layout(location = 5) flat out float reach;
 
+// Open clusters' kind, as in SkyCatalogues.Kind: they are drawn as their stars by the star mesh.
+const int OPEN_CLUSTER = 2;
+
 // One quad (two triangles) per object, built from the vertex index alone.
 const vec2 CORNERS[6] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
 
@@ -44,8 +47,7 @@ void main() {
     limit = limiting_magnitude_for(background);
     reach = zoom_reach(ProjMat[1][1]);
     transmission = exp(-0.4 * LN10 * extinction_magnitudes(world)) * sky_fog_visibility(world) * SkyState.y * SkyState.y;
-    // Open clusters are drawn as their stars by the star mesh; only other kinds have light here.
-    if (world.y < -0.05 || int(centre.w + 0.5) == 2) {
+    if (world.y < -0.05 || int(centre.w + 0.5) == OPEN_CLUSTER) {
         // Every corner lands outside the clip volume.
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
