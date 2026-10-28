@@ -100,13 +100,33 @@ float king_total(float rc, float rt) {
     return 0.5 * (log(1.0 + t) - 4.0 * (1.0 - c) + t / (1.0 + t));
 }
 
-// Display light of the cluster's brightest giants once zooming brings them into reach. Five layers of one star per
-// cell, each a 0.8 magnitude step fainter on a grid twice as fine, fade in as their cells grow past two pixels. The
-// tip of the giant branch lies about 6.5 magnitudes below the cluster's total brightness (M13, M22, 47 Tucanae and
-// Omega Centauri range from 6 to 7.6).
+// The cluster's brightest giants, in five layers of one star per cell, each a 0.8 magnitude step fainter on a grid
+// twice as fine, that fade in as their cells grow past two pixels. The tip of the giant branch lies about 6.5
+// magnitudes below the cluster's total brightness (M13, M22, 47 Tucanae and Omega Centauri range from 6 to 7.6).
+const int GIANT_LAYERS = 5;
+const float GIANT_TIP_BELOW_TOTAL = 6.5;
+const float GIANT_LAYER_STEP = 0.8;
+
+// Share of the cluster's glow its resolved stars take. Each layer that resolves and could be seen against the sky
+// takes a fifth of it, standing for its stars and the fainter ones the view now separates, so a well-zoomed cluster is a ball
+// of stars around a small bright core, as photographs show.
+float resolved_share(float rc, float magnitude, float skyLimit, float pixel) {
+    float taken = 0.0;
+    float cell = rc;
+    for (int layer = 0; layer < GIANT_LAYERS; layer++) {
+        float resolve = smoothstep(1.5, 2.5, cell / pixel);
+        float seen = magnitude + GIANT_TIP_BELOW_TOTAL + GIANT_LAYER_STEP * (float(layer) + 0.5) - reach;
+        taken += 0.19 * resolve * smoothstep(0.4, 2.5, exp(-0.4 * LN10 * (seen - skyLimit)));
+        cell *= 0.5;
+    }
+    return taken;
+}
+
+// Display light of the giants once zooming brings them into reach, seen against the sky and the cluster's remaining
+// glow (limitHere).
 float giants(vec2 s, vec2 perPixelX, vec2 perPixelY, float rc, float rt, float magnitude, float limitHere, float pixel,
         float seed) {
-    float tip = magnitude + 6.5;
+    float tip = magnitude + GIANT_TIP_BELOW_TOTAL;
     if (tip - reach > limitHere + 1.0) {
         return 0.0;
     }
@@ -114,7 +134,7 @@ float giants(vec2 s, vec2 perPixelX, vec2 perPixelY, float rc, float rt, float m
     float density = king(length(s), rc, rt) / (2.0 * PI * rc * rc * king_total(rc, rt));
     float light = 0.0;
     float cell = rc;
-    for (int layer = 0; layer < 5; layer++) {
+    for (int layer = 0; layer < GIANT_LAYERS; layer++) {
         float resolve = smoothstep(1.5, 2.5, cell / pixel);
         if (resolve <= 0.0) {
             break;
@@ -124,7 +144,7 @@ float giants(vec2 s, vec2 perPixelX, vec2 perPixelY, float rc, float rt, float m
         vec3 h = hash33(vec3(index, seed + float(layer) * 7.0)) * 0.5 + 0.5;
         if (h.x < min(count * density * cell * cell, 0.95)) {
             vec2 star = (index + 0.3 + 0.4 * h.yz) * cell;
-            float intensity = star_intensity(tip + 0.8 * (float(layer) + h.y), limitHere, reach);
+            float intensity = star_intensity(tip + GIANT_LAYER_STEP * (float(layer) + h.y), limitHere, reach);
             vec2 pixels = pixel_offset(vec3(star - s, 0.0), vec3(perPixelX, 0.0), vec3(perPixelY, 0.0));
             float side = star_side(intensity, ScreenSize.y);
             light += resolve * intensity * turned_square_coverage(pixels, side, 1.5707963 * h.z);
@@ -230,10 +250,11 @@ void main() {
         float rc = max(a / 12.0, 0.7 * pixel);
         float rt = 1.2 * a;
         light = vec3(1.0, 0.92, 0.80) * flux * king(length(s), rc, rt) / (2.0 * PI * rc * rc * king_total(rc, rt));
-        // The cluster's own glow hides its stars toward the dense core, so they resolve from the outside in. Observers
-        // raise the magnification to darken that glow, so only part of it counts.
-        float glow = 0.25 * dot(light, LUMA) * sqm_to_luminance(NATURAL_ZENITH_SQM) * transmission;
+        // The resolved stars' light leaves the glow. What remains hides the stars toward the dense core, so they
+        // resolve from the outside in; observers raise the magnification to darken that glow, so only part of it counts.
         float magnitude = -2.5 * log10_of(flux) + 4.12;
+        light *= 1.0 - resolved_share(rc, magnitude, limit, pixel);
+        float glow = 0.25 * dot(light, LUMA) * sqm_to_luminance(NATURAL_ZENITH_SQM) * transmission;
         points = giants(s, perPixelX, perPixelY, rc, rt, magnitude, limiting_magnitude_for(background + glow), pixel, seed);
     } else if (kind == PLANETARY_NEBULA) {
         light = planetary(s, a, b, flux, flags, pixel, seed);
