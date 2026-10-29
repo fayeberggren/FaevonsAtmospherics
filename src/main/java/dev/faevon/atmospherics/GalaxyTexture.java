@@ -27,8 +27,9 @@ import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-// The Milky Way, baked once on the GPU by ray-marching a model of the Galaxy (galaxy_bake.fsh) into a texture in
-// galactic coordinates (galaxy_map.glsl). The full bake takes a few seconds of GPU time, so it is spread over frames
+// A texture in galactic coordinates (galaxy_map.glsl), baked once on the GPU: the Milky Way, by ray-marching a model of
+// the Galaxy (galaxy_bake.fsh), or the named dark clouds in front of it (dark_nebula_bake.fsh), which are costly to work
+// out per pixel. The Milky Way's bake takes a few seconds of GPU time, so a bake is spread over frames
 // in small tiles: the coarsest mip level first, so a soft Milky Way shows within a few frames and sharpens as each
 // finer level completes. Every level is baked directly rather than filtered down from the next, so each holds the
 // detail its texels can resolve. The tiles drawn per frame are timed with GPU timestamps and kept within a small
@@ -53,16 +54,11 @@ final class GalaxyTexture implements AutoCloseable {
     private static final int UNTIMED_TILES_PER_FRAME = 4;
 
     private static final BindGroupLayout BAKE_UNIFORMS = BindGroupLayout.builder().withUniform("GalaxyBake", UniformType.UNIFORM_BUFFER).build();
-    private static final RenderPipeline BAKE_PIPELINE = RenderPipeline.builder()
-            .withBindGroupLayout(BAKE_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("faevons_atmospherics", "pipeline/galaxy_bake"))
-            .withVertexShader(Identifier.fromNamespaceAndPath("faevons_atmospherics", "core/galaxy_bake"))
-            .withFragmentShader(Identifier.fromNamespaceAndPath("faevons_atmospherics", "core/galaxy_bake"))
-            .withColorTargetState(new ColorTargetState(Optional.empty(), GpuFormat.RGBA16_FLOAT, ColorTargetState.WRITE_ALL))
-            .withCull(false)
-            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
-            .build();
+    private static final RenderPipeline MILKY_WAY_PIPELINE = bakePipeline("galaxy_bake");
+    private static final RenderPipeline DARK_NEBULA_PIPELINE = bakePipeline("dark_nebula_bake");
 
+    private final String name;
+    private final RenderPipeline pipeline;
     private final GpuTexture texture;
     private final GpuTextureView[] targets = new GpuTextureView[LEVELS];
     private final GpuBuffer[] levelUniforms = new GpuBuffer[LEVELS];
@@ -81,9 +77,32 @@ final class GalaxyTexture implements AutoCloseable {
     private long gpuNanos;
     private int timedFrames;
 
-    GalaxyTexture() {
+    static GalaxyTexture milkyWay() {
+        return new GalaxyTexture("Milky Way", MILKY_WAY_PIPELINE);
+    }
+
+    static GalaxyTexture darkNebulae() {
+        return new GalaxyTexture("dark nebulae", DARK_NEBULA_PIPELINE);
+    }
+
+    // Every bake shares the full-screen triangle of galaxy_bake.vsh and the GalaxyBake uniforms.
+    private static RenderPipeline bakePipeline(String fragmentShader) {
+        return RenderPipeline.builder()
+                .withBindGroupLayout(BAKE_UNIFORMS)
+                .withLocation(Identifier.fromNamespaceAndPath("faevons_atmospherics", "pipeline/" + fragmentShader))
+                .withVertexShader(Identifier.fromNamespaceAndPath("faevons_atmospherics", "core/galaxy_bake"))
+                .withFragmentShader(Identifier.fromNamespaceAndPath("faevons_atmospherics", "core/" + fragmentShader))
+                .withColorTargetState(new ColorTargetState(Optional.empty(), GpuFormat.RGBA16_FLOAT, ColorTargetState.WRITE_ALL))
+                .withCull(false)
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+                .build();
+    }
+
+    private GalaxyTexture(String name, RenderPipeline pipeline) {
+        this.name = name;
+        this.pipeline = pipeline;
         GpuDevice device = RenderSystem.getDevice();
-        texture = device.createTexture("Night sky galaxy", GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
+        texture = device.createTexture("Night sky " + name, GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
                 GpuFormat.RGBA16_FLOAT, WIDTH, HEIGHT, 1, LEVELS);
         for (int i = 0; i < LEVELS; i++) {
             targets[i] = device.createTextureView(texture, i, 1);
@@ -94,7 +113,7 @@ final class GalaxyTexture implements AutoCloseable {
             ByteBuffer data = Std140Builder.intoBuffer(ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder()))
                     .putVec4(texture.getWidth(i), height, (float) texelAngle, 0.0F)
                     .get();
-            levelUniforms[i] = device.createBuffer(() -> "Night sky galaxy bake", GpuBuffer.USAGE_UNIFORM, data);
+            levelUniforms[i] = device.createBuffer(() -> "Night sky " + name + " bake", GpuBuffer.USAGE_UNIFORM, data);
         }
         // Longitude wraps; latitude ends at the poles.
         sampler = device.createSampler(AddressMode.REPEAT, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.empty());
@@ -107,6 +126,11 @@ final class GalaxyTexture implements AutoCloseable {
 
     boolean ready() {
         return sampled != null;
+    }
+
+    // True until every level is baked.
+    boolean baking() {
+        return level >= 0;
     }
 
     GpuTextureView view() {
@@ -134,8 +158,8 @@ final class GalaxyTexture implements AutoCloseable {
         if (timestamps != null) {
             encoder.writeTimestamp(timestamps, 2 * slot);
         }
-        try (RenderPass pass = encoder.createRenderPass(() -> "Night sky galaxy bake", targets[level], Optional.empty())) {
-            pass.setPipeline(RenderSystem.getCompiledPipeline(BAKE_PIPELINE));
+        try (RenderPass pass = encoder.createRenderPass(() -> "Night sky " + name + " bake", targets[level], Optional.empty())) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
             pass.setUniform("GalaxyBake", levelUniforms[level]);
             for (int i = 0; i < count; i++) {
                 int tile = nextTile + i;
@@ -161,7 +185,7 @@ final class GalaxyTexture implements AutoCloseable {
             nextTile = 0;
             if (level < 0) {
                 finishBake();
-                LOGGER.info("Faevon's Atmospherics: Milky Way baked ({} x {}, {} levels) in {} s over {} frames{}", WIDTH, HEIGHT, LEVELS,
+                LOGGER.info("Faevon's Atmospherics: {} baked ({} x {}, {} levels) in {} s over {} frames{}", name, WIDTH, HEIGHT, LEVELS,
                         String.format("%.1f", (System.nanoTime() - startNanos) / 1.0E9), frame,
                         timedFrames > 0 ? String.format(", %.2f ms of GPU time per frame", gpuNanos / 1.0E6 / timedFrames) : "");
             }

@@ -15,6 +15,8 @@
 // The Milky Way baked by galaxy_bake.fsh: light in units of the natural zenith sky, and the optical depth of dust in front
 // of the generated faint stars.
 uniform sampler2D GalaxySampler;
+// The named dark clouds baked by dark_nebula_bake.fsh in the same layout: transmission (rgb) and optical depth (a).
+uniform sampler2D DarkNebulaSampler;
 
 layout(location = 0) in vec3 worldDirection;
 layout(location = 1) in float logBackground;
@@ -330,7 +332,10 @@ void main() {
         float latitude = asin(clamp(galactic.z, -1.0, 1.0));
         float texelAngle = radians(180.0 * GALAXY_LATITUDE_K / sinh(GALAXY_LATITUDE_K)) / float(textureSize(GalaxySampler, 0).y)
                 * galaxy_texel_scale(latitude);
-        vec4 baked = galaxy_sample(galaxy_uv(galactic), log2(max(pixelAngle / texelAngle, 1.0)));
+        vec2 uv = galaxy_uv(galactic);
+        // The mip level whose texels are the size of a pixel; below 0 the texture is magnified.
+        float pixelLevel = log2(pixelAngle / texelAngle);
+        vec4 baked = galaxy_sample(uv, max(pixelLevel, 0.0));
         // The Milky Way's light, as far as the view resolves it, is drawn as stars. The Magellanic Clouds are near
         // enough that half their light, in supergiants and clusters, turns grainy too.
         // Only the Milky Way's light above the high-latitude starlight counts, as that is part of the natural sky
@@ -343,9 +348,15 @@ void main() {
         float excess = dot(galaxy, LUMA);
         vec3 chroma = galaxy / max(excess, 1.0e-6);
         vec4 stars = excess > 0.0 ? galaxy_stars(galactic, perPixelX, perPixelY) : vec4(0.0);
-        // The nearby dark clouds stand in front of nearly all of it, at full resolution. The remaining glow lies behind
+        // The nearby dark clouds stand in front of nearly all of it. The remaining glow lies behind
         // them; of the stars, a share stands in front, as foreground stars do over the real Pipe Nebula and Coalsack.
-        vec4 nebulae = dark_nebulae(galactic, 4.0 * pixelAngle);
+        // The baked clouds hold all the detail a pixel shows while their texels are no larger than a pixel; zoomed in
+        // further, the clouds are worked out per pixel, taking over within one mip level.
+        vec4 nebulae = textureLod(DarkNebulaSampler, uv, max(pixelLevel, 0.0));
+        float perPixel = clamp(-pixelLevel, 0.0, 1.0);
+        if (perPixel > 0.0) {
+            nebulae = mix(nebulae, dark_nebulae(galactic, 4.0 * pixelAngle), perPixel);
+        }
         galaxy = galaxy * (1.0 - stars.x) * nebulae.rgb
                 + excess * chroma * stars.yzw * mix(nebulae.rgb, vec3(1.0), FOREGROUND_STARS);
         // Farther galaxies are too far for their stars to resolve; they stay glows, sharp to the pixel.

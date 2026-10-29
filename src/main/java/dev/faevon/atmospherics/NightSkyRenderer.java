@@ -49,12 +49,14 @@ public final class NightSkyRenderer {
     private static final BlendFunction ADD_COLOR = new BlendFunction(BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ZERO, BlendFactor.ONE);
     private static final BindGroupLayout NIGHT_SKY_UNIFORMS = BindGroupLayout.builder().withUniform("NightSky", UniformType.UNIFORM_BUFFER).build();
     private static final BindGroupLayout GALAXY_SAMPLER = BindGroupLayout.builder().withUniform("GalaxySampler", UniformType.COMBINED_IMAGE_SAMPLER).build();
+    private static final BindGroupLayout DARK_NEBULA_SAMPLER = BindGroupLayout.builder().withUniform("DarkNebulaSampler", UniformType.COMBINED_IMAGE_SAMPLER).build();
     private static final BindGroupLayout DEEP_SKY_UNIFORMS = BindGroupLayout.builder().withUniform("DeepSky", UniformType.UNIFORM_BUFFER).build();
     private static final int UNIFORM_SIZE = clusterUniformSize(new Std140SizeCalculator().putMat4f().putMat4f().putVec4().putVec4().putVec4().putVec4()).get();
 
     private static final RenderPipeline DOME_PIPELINE = pipeline("night_sky", PrimitiveTopology.TRIANGLES)
             .withVertexBinding(0, DefaultVertexFormat.POSITION)
             .withBindGroupLayout(GALAXY_SAMPLER)
+            .withBindGroupLayout(DARK_NEBULA_SAMPLER)
             .build();
     // One quad per object, built from the vertex index; no vertex buffer.
     private static final RenderPipeline DEEP_SKY_PIPELINE = pipeline("deep_sky", PrimitiveTopology.TRIANGLES)
@@ -71,6 +73,8 @@ public final class NightSkyRenderer {
     private static CompletableFuture<SkyMeshes> pendingMeshes;
     private static boolean failed;
     private static GalaxyTexture galaxy;
+    private static GalaxyTexture darkNebulae;
+    private static boolean darkNebulaeBakeTurn;
     private static GpuBuffer starBuffer;
     private static int starIndexCount;
     private static GpuBuffer domeBuffer;
@@ -129,14 +133,20 @@ public final class NightSkyRenderer {
         if (state.skybox != DimensionType.Skybox.OVERWORLD || !ownsSky() || !resourcesReady()) {
             return;
         }
-        // The galaxy keeps baking by day, so it is usually complete by nightfall.
+        // The galaxy keeps baking by day, so it is usually complete by nightfall. The two bakes take turns, so each
+        // frame's bake stays within one budget; the dark clouds are quick and finish early.
         try {
-            galaxy.bakeSome();
+            darkNebulaeBakeTurn = !darkNebulaeBakeTurn;
+            if (darkNebulae.baking() && (darkNebulaeBakeTurn || !galaxy.baking())) {
+                darkNebulae.bakeSome();
+            } else {
+                galaxy.bakeSome();
+            }
         } catch (RuntimeException e) {
-            fail("baking the Milky Way failed", e);
+            fail("baking the sky maps failed", e);
             return;
         }
-        if (!galaxy.ready()) {
+        if (!galaxy.ready() || !darkNebulae.ready()) {
             return;
         }
         Camera camera = Minecraft.getInstance().gameRenderer.mainCamera();
@@ -192,6 +202,7 @@ public final class NightSkyRenderer {
         pass.setUniform("DynamicTransforms", transforms);
         pass.setUniform("NightSky", skyUniforms);
         pass.setUniform("GalaxySampler", galaxy.view(), galaxy.sampler());
+        pass.setUniform("DarkNebulaSampler", darkNebulae.view(), darkNebulae.sampler());
         pass.setVertexBuffer(0, domeBuffer.slice());
         pass.draw(domeVertexCount, 1, 0, 0);
 
@@ -247,7 +258,8 @@ public final class NightSkyRenderer {
             pendingMeshes = null;
         }
         try {
-            galaxy = new GalaxyTexture();
+            galaxy = GalaxyTexture.milkyWay();
+            darkNebulae = GalaxyTexture.darkNebulae();
         } catch (RuntimeException e) {
             fail("creating the Milky Way texture failed", e);
             return false;
