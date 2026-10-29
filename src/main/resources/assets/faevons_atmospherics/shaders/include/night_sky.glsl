@@ -111,7 +111,26 @@ float skyglow_cell(int azimuth, int row) {
     return SkyglowGrid[index / 4][index % 4];
 }
 
-// Bilinear lookup of the skyglow grid; below the horizon the horizon row is used.
+// A grid row continued past both ends: below the horizon row it stays at the horizon, and past the zenith it runs
+// back down the opposite side of the sky.
+float skyglow_row_cell(int azimuth, int row) {
+    if (row < 0) {
+        return skyglow_cell(azimuth, 0);
+    }
+    if (row >= SKYGLOW_ROWS) {
+        return skyglow_cell(azimuth + SKYGLOW_AZIMUTHS / 2, 2 * (SKYGLOW_ROWS - 1) - row);
+    }
+    return skyglow_cell(azimuth, row);
+}
+
+vec4 catmull_rom_weights(float t) {
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return vec4(-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0, -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2);
+}
+
+// Catmull-Rom lookup of the skyglow grid, smooth in slope across rows, columns and the zenith: a linear lookup leaves
+// a crease at every row that the eye sees as a ring in the glow. Below the horizon the horizon row is used.
 float skyglow(vec3 dir) {
     float altitude = max(altitude_degrees(dir), 0.0);
     float row = float(SKYGLOW_ROWS - 1) * sqrt(altitude / 90.0);
@@ -119,11 +138,17 @@ float skyglow(vec3 dir) {
     float column = fract(azimuth) * float(SKYGLOW_AZIMUTHS);
     int r0 = min(int(row), SKYGLOW_ROWS - 2);
     int c0 = int(column);
-    float fr = clamp(row - float(r0), 0.0, 1.0);
-    float fc = column - float(c0);
-    float low = mix(skyglow_cell(c0, r0), skyglow_cell(c0 + 1, r0), fc);
-    float high = mix(skyglow_cell(c0, r0 + 1), skyglow_cell(c0 + 1, r0 + 1), fc);
-    return mix(low, high, fr);
+    vec4 rowWeights = catmull_rom_weights(clamp(row - float(r0), 0.0, 1.0));
+    vec4 columnWeights = catmull_rom_weights(column - float(c0));
+    float glow = 0.0;
+    for (int i = 0; i < 4; i++) {
+        int r = r0 - 1 + i;
+        int c = c0 - 1 + SKYGLOW_AZIMUTHS;
+        vec4 cells = vec4(skyglow_row_cell(c, r), skyglow_row_cell(c + 1, r), skyglow_row_cell(c + 2, r), skyglow_row_cell(c + 3, r));
+        glow += rowWeights[i] * dot(columnWeights, cells);
+    }
+    // The cubic can undershoot next to a steep rise.
+    return max(glow, 0.0);
 }
 
 // --- Glare (Stiles-Holladay) ---
